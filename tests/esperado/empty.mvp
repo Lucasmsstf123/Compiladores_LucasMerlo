@@ -1,0 +1,5 @@
+    INPP
+    AMEM 4	; temp (ponteiro)
+    DMEM 4
+    PARA
+    FIM

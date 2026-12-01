@@ -1,0 +1,17 @@
+    INPP
+    AMEM 4	; r address: 0
+    AMEM 4	; temp (ponteiro)
+    CREN 0,0	; &r
+    CRCT 0
+    INDX 1
+    ARMZ 0,4	; temp <- endereço
+    CRCT 10
+    ARMI 0,4	; r.campo
+    CREN 0,0	; &r
+    CRCT 0
+    INDX 1
+    CONT
+    IMPR
+    DMEM 8
+    PARA
+    FIM

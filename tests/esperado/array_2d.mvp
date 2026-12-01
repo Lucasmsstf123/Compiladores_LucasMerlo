@@ -1,0 +1,21 @@
+    INPP
+    AMEM 48	; m address: 0
+    AMEM 4	; temp (ponteiro)
+    CREN 0,0	; &m[0]
+    CRCT 1
+    INDX 12
+    CRCT 2
+    INDX 4
+    ARMZ 0,48	; temp <- endereço
+    CRCT 9
+    ARMI 0,48	; grava via temp
+    CREN 0,0	; &m[0]
+    CRCT 1
+    INDX 12
+    CRCT 2
+    INDX 4
+    CONT
+    IMPR
+    DMEM 52
+    PARA
+    FIM

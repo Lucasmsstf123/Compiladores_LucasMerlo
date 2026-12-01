@@ -1,0 +1,62 @@
+=== fib.uc ===
+{ int n; int k; int f1; int f2; int f3;
+  read(n);
+  f1 = 0; f2 = 1; k = 1;
+  while (k <= n) {
+    f3 = f1 + f2;
+    f1 = f2;
+    f2 = f3;
+    k = k + 1;
+  }
+  print(n);
+  print(f1); }
+
+=== codigo gerado (python3 lab3_gerador.py fib.uc) ===
+    INPP
+    AMEM 4	; n address: 0
+    AMEM 4	; k address: 4
+    AMEM 4	; f1 address: 8
+    AMEM 4	; f2 address: 12
+    AMEM 4	; f3 address: 16
+    AMEM 4	; temp (ponteiro)
+    LEIT
+    ARMZ 0,0	; n
+    CRCT 0
+    ARMZ 0,8	; f1
+    CRCT 1
+    ARMZ 0,12	; f2
+    CRCT 1
+    ARMZ 0,4	; k
+L1:
+    CRVL 0,4	; k
+    CRVL 0,0	; n
+    CMEG	; <=
+    DSVF L2
+    AMEM 4	; temp (ponteiro)
+    CRVL 0,8	; f1
+    CRVL 0,12	; f2
+    SOMA
+    ARMZ 0,16	; f3
+    CRVL 0,12	; f2
+    ARMZ 0,8	; f1
+    CRVL 0,16	; f3
+    ARMZ 0,12	; f2
+    CRVL 0,4	; k
+    CRCT 1
+    SOMA
+    ARMZ 0,4	; k
+    DMEM 4
+    DSVS L1
+L2:
+    CRVL 0,0	; n
+    IMPR
+    CRVL 0,8	; f1
+    IMPR
+    DMEM 24
+    PARA
+    FIM
+
+=== execucao ===
+entrada 1 -> 1 1 
+entrada 10 -> 10 55 
+entrada 20 -> 20 6765 

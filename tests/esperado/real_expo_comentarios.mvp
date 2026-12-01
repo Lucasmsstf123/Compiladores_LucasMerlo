@@ -1,0 +1,20 @@
+    INPP
+    AMEM 4	; ifx address: 0
+    AMEM 8	; val address: 4
+    AMEM 4	; temp (ponteiro)
+    CRCT 42
+    ARMZ 0,0	; ifx
+    CRCT 0.0314
+    ARMZ 0,4	; val
+    CRVL 0,0	; ifx
+    CRCT 42
+    CMIG	; ==
+    DSVF L1
+    AMEM 4	; temp (ponteiro)
+    CRVL 0,0	; ifx
+    IMPR
+    DMEM 4
+L1:
+    DMEM 16
+    PARA
+    FIM

@@ -1,0 +1,10 @@
+    INPP
+    AMEM 8	; y address: 0
+    AMEM 4	; temp (ponteiro)
+    CRCT 1.5
+    CRCT 2.3
+    SOMA
+    ARMZ 0,0	; y
+    DMEM 12
+    PARA
+    FIM

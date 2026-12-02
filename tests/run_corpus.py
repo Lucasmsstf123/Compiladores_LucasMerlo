@@ -12,7 +12,7 @@ import tempfile
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-import lab3_gerador as uc  # noqa: E402
+import uc  # noqa: E402
 
 TESTS = RAIZ / "tests"
 MEPA = RAIZ / "mepa" / "mepa_pt.py"
@@ -122,9 +122,10 @@ def testar_erros(pasta, titulo):
     return placar
 
 
-def testar_extras():
-    placar = Placar("Extras: blocos aninhados, ponteiros, registros, read indireto")
-    for fonte in sorted((TESTS / "extras").glob("*.uc")):
+def testar_execucao(pastas, titulo):
+    # Usa *.in como entrada e compara a saída com *.out.
+    placar = Placar(titulo)
+    for fonte in sorted(f for pasta in pastas for f in pasta.glob("*.uc")):
         entrada = fonte.with_suffix(".in")
         saida, erro = executar(fonte, entrada if entrada.exists() else None)
         esperado = esperado_de(fonte.with_suffix(".out"))
@@ -137,6 +138,36 @@ def testar_extras():
     return placar
 
 
+# açúcar e forma por extenso têm de gerar as mesmas instruções
+EQUIVALENCIAS = [
+    ("x += e", "{ int x; int y; x += y * 2; }", "{ int x; int y; x = x + (y * 2); }"),
+    ("x -= e", "{ int x; x -= 3; }", "{ int x; x = x - 3; }"),
+    ("x *= e", "{ int x; int y; x *= y + 1; }", "{ int x; int y; x = x * (y + 1); }"),
+    ("x /= e", "{ int x; x /= 2; }", "{ int x; x = x / 2; }"),
+    ("x++", "{ int x; x++; }", "{ int x; x = x + 1; }"),
+    ("x--", "{ int x; x--; }", "{ int x; x = x - 1; }"),
+    ("for -> while",
+     "{ int i; int s; for (i = 0; i < 3; i++) s += i; }",
+     "{ int i; int s; i = 0; while (i < 3) { s = s + i; i = i + 1; } }"),
+]
+
+
+def sem_bloco(linhas):
+    # A forma por extenso do for precisa de um bloco { } (AMEM/DMEM 4) que o for não abre.
+    return [i for i in linhas if i not in ("AMEM 4", "DMEM 4")]
+
+
+def testar_equivalencias():
+    placar = Placar("Trilha A: acucar sintatico gera o mesmo codigo da forma por extenso")
+    for nome, acucar, extenso in EQUIVALENCIAS:
+        a = instrucoes(uc.compile_source(acucar))
+        b = instrucoes(uc.compile_source(extenso))
+        if nome.startswith("for"):
+            a, b = sem_bloco(a), sem_bloco(b)
+        placar.item(nome, a == b, "mesmas instrucoes" if a == b else f"{a} != {b}")
+    return placar
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -146,8 +177,11 @@ def main():
     placares = [
         testar_validos(),
         testar_erros(TESTS / "corpus" / "errors", "Corpus de erros (7 programas da referencia)"),
-        testar_extras(),
+        testar_execucao([TESTS / "extras"], "Extras: blocos aninhados, ponteiros, registros, read indireto"),
         testar_erros(TESTS / "extras" / "errors", "Extras: erros novos"),
+        testar_execucao([TESTS / "trilha", RAIZ / "demo"], "Trilha A: for, +=, -=, *=, /=, ++, -- no MEPA"),
+        testar_erros(TESTS / "trilha" / "errors", "Trilha A: erros"),
+        testar_equivalencias(),
     ]
     print("\n== Resumo")
     for p in placares:

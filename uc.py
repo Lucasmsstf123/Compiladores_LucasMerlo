@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Laboratorio 3 - Geracao de codigo MVP com PLY e backpatch
-# ECOI2219 Compiladores, compilador da linguagem uC para codigo MVP/MEPA.
+# Compilador uC -> código MVP (MEPA 5.0), com PLY e backpatch.
+# ECOI2219 Compiladores - Módulo 5, Trilha A: for, atribuição composta, ++ e --.
 #
 # Organizacao do arquivo:
 #     1. erros
@@ -12,6 +12,8 @@
 #     6b. acessos indiretos: arranjos, ponteiros e registros (Modulo 5)
 #     7. blocos e declaracoes, com AMEM e DMEM
 #     8. comandos de controle com backpatch: if, if-else, while, do-while, break
+#     9. extensao da Trilha A: for, +=, -=, *=, /=, ++, --
+#     10. saidas por fase: arvore, tabela de simbolos, execucao no MEPA
 
 import sys
 import ply.lex as lex
@@ -19,11 +21,15 @@ import ply.yacc as yacc
 
 USO = (
     'Uso:\n'
-    '    python3 lab3_gerador.py programa.uc | estilo da referencia, rotulo em linha propria\n'
-    '    python3 lab3_gerador.py programa.uc --mepa | rotulo e instrucao na mesma linha\n'
-    '    python3 lab3_gerador.py programa.uc --if=stack | if-else com pilha de rotulos (Desafio 5.1)\n'
-    '    python3 lab3_gerador.py programa.uc --tokens | apenas o analisador lexico\n'
-    '    python3 lab3_gerador.py --selftest | testes do backpatch e dos tipos\n'
+    '    python uc.py programa.uc              codigo MVP, rotulo em linha propria (estilo da referencia)\n'
+    '    python uc.py programa.uc --mepa       rotulo e instrucao na mesma linha (formato do MEPA)\n'
+    '    python uc.py programa.uc --tokens     fase lexica: lista de tokens\n'
+    '    python uc.py programa.uc --tree       fase sintatica: arvore de derivacao (--tree=full sem resumir)\n'
+    '    python uc.py programa.uc --symbols    fase semantica: tabela de simbolos\n'
+    '    python uc.py programa.uc --all        todas as fases acima, mais o codigo MVP\n'
+    '    python uc.py programa.uc --run        compila e executa no MEPA (entrada pelo teclado)\n'
+    '    python uc.py programa.uc --if=stack   if-else com pilha de rotulos (Lab 3, Desafio 5.1)\n'
+    '    python uc.py --selftest               testes do backpatch e dos tipos\n'
 )
 
 
@@ -125,7 +131,7 @@ class Env:
 
     def put(self, name, id_):
         if name in self.table:
-            raise CompileError(f"erro semântico: variavel redeclarada '{name}'")
+            raise CompileError(f"erro semântico: variável redeclarada '{name}'")
         self.table[name] = id_
 
     def get(self, name):
@@ -146,6 +152,9 @@ LABEL_COUNT = 0
 IFS = []            # pendências do if (ou rótulos, com --if=stack)
 WHILES = []         # laços abertos: rótulo de início e saídas
 IF_STRATEGY = 'backpatch'     # 'backpatch' ou 'stack' (Lab 3, Desafio 5.1)
+SYMBOLS = []        # declarações, para --symbols
+TREE = None         # árvore de derivação, para --tree
+SCOPE_COUNT = 0
 
 
 # 4. Gerador de codigo
@@ -221,7 +230,7 @@ def render(style='ref'):
 
 # 5. Analisador lexico
 reserved = {
-    'if': 'IF', 'else': 'ELSE', 'while': 'WHILE', 'do': 'DO',
+    'if': 'IF', 'else': 'ELSE', 'while': 'WHILE', 'do': 'DO', 'for': 'FOR',
     'break': 'BREAK', 'print': 'PRINT', 'read': 'READ',
     'true': 'TRUE', 'false': 'FALSE',
     'int': 'INT', 'float': 'FLOAT', 'char': 'CHAR', 'bool': 'BOOL',
@@ -233,6 +242,7 @@ tokens = [
     'EQ', 'NE', 'LE', 'GE', 'AND', 'OR', 'NOT',
     'LT', 'GT', 'ASSIGN',
     'PLUS', 'MINUS', 'TIMES', 'DIVIDE',
+    'PLUSEQ', 'MINUSEQ', 'TIMESEQ', 'DIVEQ', 'INC', 'DEC',     # Trilha A
 ] + list(reserved.values())
 
 # '&' não conflita com '&&': o PLY só tenta os literais quando nenhuma regra casa
@@ -254,6 +264,14 @@ t_PLUS = r'\+'
 t_MINUS = r'-'
 t_TIMES = r'\*'
 t_DIVIDE = r'/'
+# Trilha A. As regras-string são tentadas da mais longa para a mais curta:
+# '++' e '+=' antes de '+'.
+t_INC = r'\+\+'
+t_DEC = r'--'
+t_PLUSEQ = r'\+='
+t_MINUSEQ = r'-='
+t_TIMESEQ = r'\*='
+t_DIVEQ = r'/='
 
 
 # regras-função: tentadas na ordem do arquivo
@@ -511,7 +529,7 @@ def p_factor_id(p):
     '''factor : ID'''
     id_ = TOP.get(p[1])
     if id_ is None:
-        fail(p.lineno(1), f"erro semântico: variavel '{p[1]}' nao declarada")
+        fail(p.lineno(1), f"erro semântico: variável '{p[1]}' não declarada")
     emit("CRVL", f"0,{id_.offset}", p[1])
     p[0] = id_.type
 
@@ -547,7 +565,7 @@ def p_factor_indirect(p):
 def lookup(line, name):
     id_ = TOP.get(name)
     if id_ is None:
-        fail(line, f"erro semântico: variavel '{name}' nao declarada")
+        fail(line, f"erro semântico: variável '{name}' não declarada")
     return id_
 
 
@@ -618,21 +636,46 @@ def p_field_ref_ptr(p):
 
 
 # 7. Blocos e declaracoes
-def p_block(p):
-    """block : block_start decls block_temp stmts '}'"""
+def open_scope(kind, line, temp=None):
+    global TOP, SCOPE_COUNT
+    SCOPE_COUNT += 1
+    env = Env(TOP)
+    BLOCKS.append({'env': env, 'prev_top': TOP, 'offset': OFFSET, 'temp': temp,
+                   'label': f"{kind} {SCOPE_COUNT} (linha {line})"})
+    TOP = env
+
+
+def close_scope():
     global TOP, OFFSET
     ctx = BLOCKS.pop()
-    emit("DMEM", ctx['env'].usage)
+    if ctx['env'].usage:
+        emit("DMEM", ctx['env'].usage)
     TOP = ctx['prev_top']
     OFFSET = ctx['offset']    # o espaço liberado pelo DMEM é reutilizado
 
 
+def declare(line, name, type_):
+    global OFFSET
+    try:
+        TOP.put(name, Id(name, type_, OFFSET))
+    except CompileError as e:
+        fail(line, str(e))
+    SYMBOLS.append({'escopo': BLOCKS[-1]['label'], 'nome': name, 'tipo': str(type_),
+                    'largura': type_.width, 'endereco': OFFSET, 'linha': line})
+    emit("AMEM", type_.width, f"{name} address: {OFFSET}")
+    TOP.usage += type_.width
+    OFFSET += type_.width
+    return TOP.table[name]
+
+
+def p_block(p):
+    """block : block_start decls block_temp stmts '}'"""
+    close_scope()
+
+
 def p_block_start(p):
     """block_start : '{'"""
-    global TOP
-    env = Env(TOP)
-    BLOCKS.append({'env': env, 'prev_top': TOP, 'offset': OFFSET, 'temp': None})
-    TOP = env
+    open_scope("bloco", p.lineno(1))
 
 
 def p_block_temp(p):
@@ -640,6 +683,8 @@ def p_block_temp(p):
     # slot de ponteiro para ARMI/CRVI; ocupa espaço na pilha, então avança o deslocamento
     global OFFSET
     BLOCKS[-1]['temp'] = OFFSET
+    SYMBOLS.append({'escopo': BLOCKS[-1]['label'], 'nome': '(temp)', 'tipo': 'ponteiro',
+                    'largura': 4, 'endereco': OFFSET, 'linha': None})
     emit("AMEM", 4, "temp (ponteiro)")
     TOP.usage += 4
     OFFSET += 4
@@ -720,7 +765,6 @@ def p_id_list_last(p):
 
 def p_id_item(p):
     '''id_item : ID'''
-    global OFFSET
     name = p[1]
     if RECORDS:
         # campo de registro: sem AMEM, só deslocamento dentro do registro
@@ -729,15 +773,12 @@ def p_id_item(p):
             rec['env'].put(name, Id(name, DECL_TYPE, rec['offset']))
         except CompileError as e:
             fail(p.lineno(1), str(e))
+        SYMBOLS.append({'escopo': 'campo de registro', 'nome': name, 'tipo': str(DECL_TYPE),
+                        'largura': DECL_TYPE.width, 'endereco': f"+{rec['offset']}",
+                        'linha': p.lineno(1)})
         rec['offset'] += DECL_TYPE.width
         return
-    try:
-        TOP.put(name, Id(name, DECL_TYPE, OFFSET))
-    except CompileError as e:
-        fail(p.lineno(1), str(e))
-    emit("AMEM", DECL_TYPE.width, f"{name} address: {OFFSET}")
-    TOP.usage += DECL_TYPE.width
-    OFFSET += DECL_TYPE.width
+    declare(p.lineno(1), name, DECL_TYPE)
 
 
 def p_stmts_many(p):
@@ -790,10 +831,138 @@ def p_assign_head(p):
     p[0] = p[1]
 
 
-def p_stmt_assign(p):
-    """stmt : assign_head bool ';'"""
-    check_assign(p.lineno(3), p[1]['type'], p[2])
+def p_assign_expr(p):
+    '''assign_expr : assign_head bool'''
+    check_assign(p.lineno(1), p[1]['type'], p[2])
     store(p[1])
+
+
+def p_stmt_assign(p):
+    """stmt : assign_expr ';'"""
+
+
+# 9. Extensão da Trilha A
+# x op= e equivale a x = x op (e): o valor antigo é carregado antes de e.
+# Destino indireto: o endereço vai para o temporário e o valor antigo vem
+# com CRVI, sem recalcular o índice.
+COMPOUND_OPS = {'+=': 'SOMA', '-=': 'SUBT', '*=': 'MULT', '/=': 'DIVI'}
+
+
+def load_old(loc):
+    if loc['kind'] == 'direct':
+        emit("CRVL", f"0,{loc['id'].offset}", loc['name'])
+    else:
+        emit("ARMZ", temp_addr(), "temp <- endereço")
+        emit("CRVI", temp_addr(), f"{loc['name']} (valor atual)")
+
+
+def need_numeric_target(line, loc, op):
+    if not is_numeric(loc['type']):
+        fail(line, f"erro semântico: '{op}' exige variável numérica, mas "
+                   f"'{loc['name']}' é {loc['type']}")
+
+
+def p_compound_head(p):
+    '''compound_head : loc PLUSEQ
+                     | loc MINUSEQ
+                     | loc TIMESEQ
+                     | loc DIVEQ'''
+    need_numeric_target(p.lineno(2), p[1], p[2])
+    load_old(p[1])
+    p[0] = (p[1], p[2])
+
+
+def p_assign_compound(p):
+    '''assign_expr : compound_head bool'''
+    loc, op = p[1]
+    arith_check(p.lineno(1), loc['type'], p[2], COMPOUND_OPS[op])
+    store(loc)
+
+
+def p_assign_incdec(p):
+    '''assign_expr : loc INC
+                   | loc DEC'''
+    # x++ e x-- são x += 1 e x -= 1, só como comando
+    need_numeric_target(p.lineno(2), p[1], p[2])
+    load_old(p[1])
+    emit("CRCT", 1)
+    emit("SOMA" if p[2] == '++' else "SUBT")
+    store(p[1])
+
+
+# for (init; cond; passo) corpo equivale a init; while (cond) { corpo passo }.
+# O passo é lido antes do corpo, mas executa depois: o código dele é
+# recortado logo após ser gerado e colado no fim do corpo. Uma variável
+# declarada no init vive num escopo próprio do laço.
+def p_for_scope(p):
+    """for_scope : FOR '('"""
+    # indiretos no cabeçalho usam o temporário do bloco externo
+    open_scope("for", p.lineno(1), temp=BLOCKS[-1]['temp'])
+
+
+def p_for_decl_empty(p):
+    '''for_decl : '''
+
+
+def p_for_decl_assign(p):
+    '''for_decl : assign_expr'''
+
+
+def p_for_decl_var(p):
+    '''for_decl : for_var ASSIGN bool'''
+    check_assign(p.lineno(2), p[1]['type'], p[3])
+    store(p[1])
+
+
+def p_for_var(p):
+    '''for_var : type ID'''
+    id_ = declare(p.lineno(2), p[2], p[1])
+    p[0] = {'kind': 'direct', 'id': id_, 'name': p[2], 'type': p[1]}
+
+
+def p_for_init(p):
+    """for_init : for_scope for_decl ';'"""
+    l1 = new_label()
+    emit_here(l1)
+    WHILES.append({'begin': l1, 'exits': [], 'depth': len(BLOCKS)})
+
+
+def p_for_cond(p):
+    """for_cond : for_init bool ';'"""
+    need_bool(p.lineno(3), p[2])
+    idx = emit_marked("DSVF")
+    WHILES[-1]['exits'] += make_list(idx)
+    WHILES[-1]['step_start'] = len(CODE)
+
+
+def p_for_step_empty(p):
+    '''for_step : '''
+
+
+def p_for_step(p):
+    '''for_step : assign_expr'''
+
+
+def p_for_head(p):
+    """for_head : for_cond for_step ')'"""
+    w = WHILES[-1]
+    w['step'] = CODE[w['step_start']:]      # recorta o passo...
+    del CODE[w['step_start']:]
+
+
+def p_stmt_for(p):
+    '''stmt : for_head stmt'''
+    w = WHILES.pop()
+    for k, ins in enumerate(w['step']):     # ...e cola depois do corpo
+        if k == 0:
+            ins['labels'] = list(PENDING_LABELS) + ins['labels']
+            PENDING_LABELS.clear()
+        CODE.append(ins)
+    emit("DSVS", w['begin'])
+    l2 = new_label()
+    emit_here(l2)
+    backpatch(w['exits'], l2)
+    close_scope()                           # DMEM da variável de controle, se houver
 
 
 def p_stmt_print(p):
@@ -926,17 +1095,120 @@ def p_error(p):
     raise CompileError(f"linha {p.lineno}: erro de sintaxe: token inesperado {p.value!r}")
 
 
+# 10. Saídas por fase
+# Sem AST: trace() embrulha cada ação semântica para pendurar, no símbolo
+# reduzido, um nó com os filhos da produção.
+class Node:
+    def __init__(self, label, children=(), leaf=False):
+        self.label, self.children, self.leaf = label, list(children), leaf
+
+
+def trace(action):
+    def traced(p):
+        action(p)
+        global TREE
+        kids = []
+        for s in p.slice[1:]:
+            if hasattr(s, 'tree'):
+                kids.append(s.tree)
+            else:   # terminal
+                text = repr(s.value) if s.type in ('ID', 'NUM', 'REAL', 'CHARLIT') else ""
+                kids.append(Node(f"{s.type} {text}".strip() if text else repr(s.value), leaf=True))
+        node = Node(p.slice[0].type, kids)
+        p.slice[0].tree = node
+        if p.slice[0].type == 'program':
+            TREE = node
+    return traced
+
+
+# cadeias de precedência com um filho só aparecem pelo último nível
+EXPR_LEVELS = {'bool', 'join', 'equality', 'rel', 'expr', 'term', 'unary', 'factor'}
+PUNCT = {"'('", "')'", "';'", "'{'", "'}'", "','", "'['", "']'"}
+
+
+def simplify(node):
+    # Resumo: tira pontuação e produções vazias, achata listas e encurta
+    # cadeias de precedência.
+    if node.leaf:
+        return None if node.label in PUNCT else node
+    kids = []
+    for c in node.children:
+        s = simplify(c)
+        if s is None:
+            continue
+        if not s.leaf and s.label == node.label:
+            kids.extend(s.children)          # stmts -> stmts stmt vira uma lista
+        else:
+            kids.append(s)
+    if not kids:
+        return None
+    if node.label in EXPR_LEVELS and len(kids) == 1 \
+            and kids[0].label.split(" ")[0] in EXPR_LEVELS:
+        return kids[0]
+    if len(kids) == 1 and kids[0].leaf:
+        return Node(f"{node.label} ─ {kids[0].label}", leaf=True)
+    return Node(node.label, kids)
+
+
+def render_tree(node, full=False):
+    root = node if full else simplify(node)
+    out = [root.label]
+
+    def walk(n, prefix):
+        for i, c in enumerate(n.children):
+            last = i == len(n.children) - 1
+            out.append(prefix + ("└── " if last else "├── ") + c.label)
+            if not c.leaf:
+                walk(c, prefix + ("    " if last else "│   "))
+    walk(root, "")
+    return out
+
+
+def render_symbols():
+    rows = [("escopo", "nome", "tipo", "largura", "endereço", "linha")]
+    for s in SYMBOLS:
+        rows.append((s['escopo'], s['nome'], s['tipo'], str(s['largura']),
+                     str(s['endereco']), "" if s['linha'] is None else str(s['linha'])))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    fmt = lambda r: "  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip()
+    return [fmt(rows[0]), "  ".join("-" * w for w in widths)] + [fmt(r) for r in rows[1:]]
+
+
+def run_mepa(lines, infile=None):
+    # Devolve (código de saída, saída do programa, mensagens do MEPA).
+    import os
+    import subprocess
+    import tempfile
+    mepa = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mepa", "mepa_pt.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        prog, out, msg = (os.path.join(tmp, n) for n in ("prog.mepa", "saida.txt", "msg.txt"))
+        with open(prog, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        cmd = [sys.executable, mepa, "--silent", f"--progfile={prog}",
+               f"--outfile={out}", f"--messfile={msg}"]
+        if infile:
+            cmd.append(f"--infile={infile}")
+        r = subprocess.run(cmd, stdin=None if infile else sys.stdin, capture_output=False,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        saida = open(out).read() if os.path.exists(out) else ""
+        msgs = (open(msg).read() if os.path.exists(msg) else "") + (r.stdout or "")
+        return r.returncode, saida, msgs.strip()
+
+
 # Execucao
 def reset():
-    global LABEL_COUNT, OFFSET, TOP, DECL_TYPE
-    LABEL_COUNT, OFFSET, TOP, DECL_TYPE = 0, 0, None, None
-    for coll in (CODE, PENDING_LABELS, BLOCKS, RECORDS, IFS, WHILES):
+    global LABEL_COUNT, OFFSET, TOP, DECL_TYPE, TREE, SCOPE_COUNT
+    LABEL_COUNT, OFFSET, TOP, DECL_TYPE, TREE, SCOPE_COUNT = 0, 0, None, None, None, 0
+    for coll in (CODE, PENDING_LABELS, BLOCKS, RECORDS, IFS, WHILES, SYMBOLS):
         coll.clear()
 
 
 def build():
     lexer = lex.lex(errorlog=lex.NullLogger())
     parser = yacc.yacc(debug=False, write_tables=False, errorlog=yacc.NullLogger())
+    for prod in parser.productions:
+        if prod.callable is not None:
+            prod.callable = trace(prod.callable)
     return lexer, parser
 
 
@@ -1008,21 +1280,54 @@ def main(argv):
         print(USO)
         return 2
     strategy = 'stack' if '--if=stack' in argv else 'backpatch'
+    every = '--all' in argv
+    full_tree = '--tree=full' in argv
+    show = {
+        'tokens': every or '--tokens' in argv,
+        'tree': every or '--tree' in argv or full_tree,
+        'symbols': every or '--symbols' in argv,
+    }
+    run = '--run' in argv
+    only_tokens = show['tokens'] and not (show['tree'] or show['symbols'] or every or run)
+    show['code'] = every or not (show['tokens'] or show['tree'] or show['symbols'] or run)
+
+    def title(name):
+        if every or run or sum(show.values()) > 1:
+            print(f"\n=== {name} ===")
+
     try:
         try:
             text = open(paths[0], encoding='utf-8').read()
         except OSError:
             print(f"arquivo não encontrado: {paths[0]}", file=sys.stderr)
             return 2
-        if '--tokens' in argv:
+        if show['tokens']:
+            title("TOKENS (análise léxica)")
             reset()
             lexer = lex.lex(errorlog=lex.NullLogger())
             lexer.input(text)
             for tok in lexer:
                 print(f"{tok.lineno:3} {tok.type:8} {tok.value!r}")
-            return 0
-        for line in compile_source(text, 'mepa' if '--mepa' in argv else 'ref', strategy):
-            print(line)
+            if only_tokens:
+                return 0
+        style = 'mepa' if ('--mepa' in argv or run) else 'ref'
+        lines = compile_source(text, style, strategy)
+        if show['tree']:
+            title("ÁRVORE DE DERIVAÇÃO (análise sintática)")
+            print("\n".join(render_tree(TREE, full_tree)))
+        if show['symbols']:
+            title("TABELA DE SÍMBOLOS (análise semântica)")
+            print("\n".join(render_symbols()))
+        if show['code']:
+            title("CÓDIGO MVP (geração de código)")
+            print("\n".join(lines))
+        if run:
+            title("EXECUÇÃO NO MEPA")
+            code, saida, msgs = run_mepa(lines)
+            print(saida, end="" if saida.endswith("\n") or not saida else "\n")
+            if code != 0:
+                print(f"MEPA terminou com erro: {msgs}", file=sys.stderr)
+                return 4
         return 0
     except CompileError as e:
         print(e, file=sys.stderr)

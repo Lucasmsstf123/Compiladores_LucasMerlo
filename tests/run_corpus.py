@@ -3,11 +3,10 @@
 # Programas com constantes reais não são executados: o MEPA só aceita inteiros.
 
 import io
+import os
 import pathlib
 import re
-import subprocess
 import sys
-import tempfile
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
@@ -15,7 +14,6 @@ sys.path.insert(0, str(RAIZ))
 import uc  # noqa: E402
 
 TESTS = RAIZ / "tests"
-MEPA = RAIZ / "mepa" / "mepa_pt.py"
 VERBOSE = "-v" in sys.argv
 
 
@@ -47,19 +45,11 @@ def executar(fonte, entrada=None):
     linhas, erro = compilar(fonte, "mepa")
     if erro:
         return None, erro
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = pathlib.Path(tmp)
-        prog, saida, msgs = tmp / "prog.mepa", tmp / "saida.txt", tmp / "msgs.txt"
-        prog.write_text("\n".join(linhas) + "\n", encoding="utf-8")
-        cmd = [sys.executable, str(MEPA), "--silent", f"--progfile={prog}",
-               f"--outfile={saida}", f"--messfile={msgs}"]
-        if entrada is not None:
-            cmd.append(f"--infile={entrada}")
-        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        texto = saida.read_text() if saida.exists() else ""
-        if r.returncode != 0:
-            return None, (r.stdout + r.stderr).strip()
-        return texto.split(), None
+    # sem .in, lê de um arquivo vazio (nunca do teclado)
+    ok, texto, msgs = uc.run_mepa(linhas, str(entrada) if entrada else os.devnull)
+    if not ok:
+        return None, f"erro no MEPA: {msgs}"
+    return texto.split(), None
 
 
 def esperado_de(arquivo):
@@ -168,6 +158,15 @@ def testar_equivalencias():
     return placar
 
 
+def testar_ferramentas():
+    # O MEPA sai com código 0 mesmo quando falha: run_mepa precisa perceber o erro.
+    placar = Placar("Ferramentas: erro de execucao no MEPA e detectado")
+    linhas = uc.compile_source("{ int x; int y; y = x + 1; print(y); }", "mepa")
+    ok, _, msgs = uc.run_mepa(linhas, os.devnull)
+    placar.item("variavel nao inicializada", not ok and "inv" in msgs, msgs or "erro nao detectado")
+    return placar
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -182,6 +181,7 @@ def main():
         testar_execucao([TESTS / "trilha", RAIZ / "demo"], "Trilha A: for, +=, -=, *=, /=, ++, -- no MEPA"),
         testar_erros(TESTS / "trilha" / "errors", "Trilha A: erros"),
         testar_equivalencias(),
+        testar_ferramentas(),
     ]
     print("\n== Resumo")
     for p in placares:

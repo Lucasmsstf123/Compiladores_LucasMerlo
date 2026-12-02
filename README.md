@@ -40,14 +40,15 @@ python uc.py programa.uc --tree       # fase sintática: árvore de derivação 
 python uc.py programa.uc --symbols    # fase semântica: tabela de símbolos
 python uc.py programa.uc --all        # todas as fases e o código MVP
 python uc.py programa.uc --run        # compila e executa no MEPA (entrada pelo teclado)
+python uc.py programa.uc --in=ARQ     # idem, com a entrada lida do arquivo ARQ
 python uc.py --selftest               # testes do backpatch e dos tipos
 ```
 
-As opções se combinam, por exemplo `--all --run`. Exemplo com o programa de
+As opções se combinam, por exemplo `--all --run`. No PowerShell, use `--in=ARQ` em vez de `< ARQ`, que o PowerShell não aceita. Exemplo com o programa de
 demonstração, que lê 6 números, ordena e imprime o resultado:
 
 ```bash
-python uc.py demo/ordena.uc --run < demo/ordena.in
+python uc.py demo/ordena.uc --in=demo/ordena.in
 ```
 
 ## Testes

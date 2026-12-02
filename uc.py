@@ -15,6 +15,7 @@
 #     9. extensao da Trilha A: for, +=, -=, *=, /=, ++, --
 #     10. saidas por fase: arvore, tabela de simbolos, execucao no MEPA
 
+import os
 import sys
 import ply.lex as lex
 import ply.yacc as yacc
@@ -28,6 +29,7 @@ USO = (
     '    python uc.py programa.uc --symbols    fase semantica: tabela de simbolos\n'
     '    python uc.py programa.uc --all        todas as fases acima, mais o codigo MVP\n'
     '    python uc.py programa.uc --run        compila e executa no MEPA (entrada pelo teclado)\n'
+    '    python uc.py programa.uc --in=ARQ     idem, com a entrada lida do arquivo ARQ\n'
     '    python uc.py programa.uc --if=stack   if-else com pilha de rotulos (Lab 3, Desafio 5.1)\n'
     '    python uc.py --selftest               testes do backpatch e dos tipos\n'
 )
@@ -1175,7 +1177,8 @@ def render_symbols():
 
 
 def run_mepa(lines, infile=None):
-    # Devolve (código de saída, saída do programa, mensagens do MEPA).
+    # O MEPA sai com código 0 mesmo quando falha: o erro só aparece nas mensagens.
+    # Devolve (ok, saída, erros).
     import os
     import subprocess
     import tempfile
@@ -1192,7 +1195,9 @@ def run_mepa(lines, infile=None):
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         saida = open(out).read() if os.path.exists(out) else ""
         msgs = (open(msg).read() if os.path.exists(msg) else "") + (r.stdout or "")
-        return r.returncode, saida, msgs.strip()
+        erros = [l.strip() for l in msgs.splitlines()
+                 if l.strip() and "executadas" not in l]
+        return r.returncode == 0 and not erros, saida, "\n".join(erros)
 
 
 # Execucao
@@ -1287,7 +1292,12 @@ def main(argv):
         'tree': every or '--tree' in argv or full_tree,
         'symbols': every or '--symbols' in argv,
     }
-    run = '--run' in argv
+    # --in existe porque o PowerShell não aceita '< arquivo'
+    infile = next((a.split('=', 1)[1] for a in argv if a.startswith('--in=')), None)
+    if infile is not None and not os.path.exists(infile):
+        print(f"arquivo de entrada não encontrado: {infile}", file=sys.stderr)
+        return 2
+    run = '--run' in argv or infile is not None
     only_tokens = show['tokens'] and not (show['tree'] or show['symbols'] or every or run)
     show['code'] = every or not (show['tokens'] or show['tree'] or show['symbols'] or run)
 
@@ -1323,9 +1333,10 @@ def main(argv):
             print("\n".join(lines))
         if run:
             title("EXECUÇÃO NO MEPA")
-            code, saida, msgs = run_mepa(lines)
+            ok, saida, msgs = run_mepa(lines, infile)
             print(saida, end="" if saida.endswith("\n") or not saida else "\n")
-            if code != 0:
+            sys.stdout.flush()
+            if not ok:
                 print(f"MEPA terminou com erro: {msgs}", file=sys.stderr)
                 return 4
         return 0

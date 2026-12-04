@@ -160,10 +160,18 @@ def testar_equivalencias():
 
 def testar_ferramentas():
     # O MEPA sai com código 0 mesmo quando falha: run_mepa precisa perceber o erro.
-    placar = Placar("Ferramentas: erro de execucao no MEPA e detectado")
+    placar = Placar("Ferramentas: execucao no MEPA e saidas por fase")
     linhas = uc.compile_source("{ int x; int y; y = x + 1; print(y); }", "mepa")
     ok, _, msgs = uc.run_mepa(linhas, os.devnull)
     placar.item("variavel nao inicializada", not ok and "inv" in msgs, msgs or "erro nao detectado")
+    # --tree num programa vazio mostra só a raiz
+    from ucc.saidas import render_tree
+    uc.compile_source("{ }")
+    try:
+        arvore = render_tree(uc.st.tree)
+        placar.item("--tree em programa vazio", arvore == ["program"], " ".join(arvore))
+    except Exception as e:  # noqa: BLE001
+        placar.item("--tree em programa vazio", False, repr(e))
     return placar
 
 
@@ -176,7 +184,7 @@ def main():
     placares = [
         testar_validos(),
         testar_erros(TESTS / "corpus" / "errors", "Corpus de erros (7 programas da referencia)"),
-        testar_execucao([TESTS / "extras"], "Extras: blocos aninhados, ponteiros, registros, read indireto"),
+        testar_execucao([TESTS / "extras"], "Extras: blocos aninhados, ponteiros, registros, read indireto, Fibonacci"),
         testar_erros(TESTS / "extras" / "errors", "Extras: erros novos"),
         testar_execucao([TESTS / "trilha", RAIZ / "demo"], "Trilha A: for, +=, -=, *=, /=, ++, -- no MEPA"),
         testar_erros(TESTS / "trilha" / "errors", "Trilha A: erros"),

@@ -7,3 +7,4 @@ mvpOutput.txt
 # material da disciplina: fica fora do repositorio (o corpus foi copiado para tests/corpus)
 uc-full/
 *.pdf
+!docs/*.pdf

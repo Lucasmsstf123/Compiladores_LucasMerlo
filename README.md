@@ -24,11 +24,22 @@ Nenhuma instrução nova foi acrescentada ao alvo: o código gerado usa só
 instruções que o MEPA já executava. O banco de testes confere isso comparando o
 código do açúcar com o da forma escrita por extenso.
 
-## Requisitos
+A especificação completa (léxico, gramática e semântica) está em
+[docs/Extensao_LucasMerlo.pdf](docs/Extensao_LucasMerlo.pdf).
 
-- Python 3.8 ou superior
-- PLY: `python -m pip install ply`
-- Java 8 ou superior, só para regerar o gabarito da referência (opcional)
+## Instalação
+
+Requisitos: Python 3.8 ou superior. Java 8 ou superior só é necessário para
+regerar o gabarito da referência (opcional).
+
+```bash
+git clone <endereço do repositório>
+cd <pasta do repositório>
+python -m pip install -r requirements.txt     # instala o PLY 3.11
+python tests/run_corpus.py                    # deve terminar com "TUDO OK"
+```
+
+O interpretador MEPA já vem na pasta `mepa/`; não há mais nada a instalar.
 
 ## Uso
 
@@ -81,6 +92,10 @@ Para regerar o gabarito a partir do `uc-compilador.jar`:
 | Caminho | Conteúdo |
 |---|---|
 | `uc.py` | o compilador |
+| `docs/Extensao_LucasMerlo.pdf` | especificação da extensão: léxico, gramática e semântica |
+| `docs/Arquitetura_LucasMerlo.pdf` | onde a extensão se encaixa no compilador |
+| `docs/Proposta_LucasMerlo.pdf` | proposta de trilha: escopo mínimo, desejado e riscos |
+| `docs/Conformidade_LucasMerlo.pdf` | prova de conformidade com o corpus e mensagens comparadas à referência |
 | `demo/` | programa de demonstração, com entrada e saída esperada |
 | `mepa/` | interpretador MEPA 5.0 (fornecido pela disciplina) |
 | `uc-compilador.jar` | compilador de referência (usado só para gerar o gabarito) |

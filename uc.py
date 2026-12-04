@@ -843,6 +843,112 @@ def p_stmt_assign(p):
     """stmt : assign_expr ';'"""
 
 
+# 8. Comandos de controle
+def p_if_head(p):
+    """if_head : IF '(' bool ')'"""
+    need_bool(p.lineno(1), p[3])
+    if IF_STRATEGY == 'stack':
+        l1, l2 = new_label(), new_label()
+        emit("DSVF", l1)
+        IFS.append({'l1': l1, 'l2': l2})
+    else:
+        idx = emit_marked("DSVF")
+        IFS.append({'falses': make_list(idx), 'exits': []})
+
+
+def p_stmt_if(p):
+    '''stmt : if_head stmt %prec IFX'''
+    if IF_STRATEGY == 'stack':
+        emit_here(IFS.pop()['l1'])
+    else:
+        l1 = new_label()
+        emit_here(l1)
+        backpatch(IFS.pop()['falses'], l1)
+
+
+def p_if_else_head(p):
+    '''if_else_head : if_head stmt ELSE'''
+    if IF_STRATEGY == 'stack':
+        ctx = IFS[-1]
+        emit("DSVS", ctx['l2'])
+        emit_here(ctx['l1'])
+    else:
+        idx = emit_marked("DSVS")
+        IFS[-1]['exits'] = make_list(idx)
+        l1 = new_label()
+        emit_here(l1)
+        backpatch(IFS[-1]['falses'], l1)
+
+
+def p_stmt_if_else(p):
+    '''stmt : if_else_head stmt'''
+    if IF_STRATEGY == 'stack':
+        emit_here(IFS.pop()['l2'])
+    else:
+        l2 = new_label()
+        emit_here(l2)
+        backpatch(IFS.pop()['exits'], l2)
+
+
+def p_while_start(p):
+    '''while_start : '''
+    l1 = new_label()
+    emit_here(l1)
+    WHILES.append({'begin': l1, 'exits': [], 'depth': len(BLOCKS)})
+
+
+def p_while_head(p):
+    """while_head : WHILE '(' while_start bool ')'"""
+    need_bool(p.lineno(1), p[4])
+    idx = emit_marked("DSVF")
+    WHILES[-1]['exits'] += make_list(idx)
+
+
+def p_stmt_while(p):
+    '''stmt : while_head stmt'''
+    w = WHILES.pop()
+    emit("DSVS", w['begin'])
+    l2 = new_label()
+    emit_here(l2)
+    backpatch(w['exits'], l2)
+
+
+def p_do_start(p):
+    '''do_start : DO'''
+    l1 = new_label()
+    emit_here(l1)
+    WHILES.append({'begin': l1, 'exits': [], 'depth': len(BLOCKS)})
+
+
+def p_stmt_do_while(p):
+    """stmt : do_start stmt WHILE '(' bool ')' ';'"""
+    need_bool(p.lineno(3), p[5])
+    w = WHILES.pop()
+    l2 = new_label()
+    emit("DSVF", l2)
+    emit("DSVS", w['begin'])
+    emit_here(l2)
+    backpatch(w['exits'], l2)
+
+
+def p_stmt_break(p):
+    """stmt : BREAK ';'"""
+    if not WHILES:
+        fail(p.lineno(1), "erro semântico: break fora de um laço")
+    w = WHILES[-1]
+    extra = sum(b['env'].usage for b in BLOCKS[w['depth']:])
+    if extra:
+        emit("DMEM", extra, "break")
+    idx = emit_marked("DSVS", "break")
+    w['exits'].append(idx)
+
+
+def p_error(p):
+    if p is None:
+        raise CompileError("erro sintatico: fim de arquivo inesperado")
+    raise CompileError(f"linha {p.lineno}: erro de sintaxe: token inesperado {p.value!r}")
+
+
 # 9. Extensão da Trilha A
 # x op= e equivale a x = x op (e): o valor antigo é carregado antes de e.
 # Destino indireto: o endereço vai para o temporário e o valor antigo vem
@@ -989,112 +1095,6 @@ def p_stmt_block(p):
 def need_bool(line, t):
     if t is not Bool:
         fail(line, "erro semântico: a expressão não tem valor booleano")
-
-
-# 8. Comandos de controle
-def p_if_head(p):
-    """if_head : IF '(' bool ')'"""
-    need_bool(p.lineno(1), p[3])
-    if IF_STRATEGY == 'stack':
-        l1, l2 = new_label(), new_label()
-        emit("DSVF", l1)
-        IFS.append({'l1': l1, 'l2': l2})
-    else:
-        idx = emit_marked("DSVF")
-        IFS.append({'falses': make_list(idx), 'exits': []})
-
-
-def p_stmt_if(p):
-    '''stmt : if_head stmt %prec IFX'''
-    if IF_STRATEGY == 'stack':
-        emit_here(IFS.pop()['l1'])
-    else:
-        l1 = new_label()
-        emit_here(l1)
-        backpatch(IFS.pop()['falses'], l1)
-
-
-def p_if_else_head(p):
-    '''if_else_head : if_head stmt ELSE'''
-    if IF_STRATEGY == 'stack':
-        ctx = IFS[-1]
-        emit("DSVS", ctx['l2'])
-        emit_here(ctx['l1'])
-    else:
-        idx = emit_marked("DSVS")
-        IFS[-1]['exits'] = make_list(idx)
-        l1 = new_label()
-        emit_here(l1)
-        backpatch(IFS[-1]['falses'], l1)
-
-
-def p_stmt_if_else(p):
-    '''stmt : if_else_head stmt'''
-    if IF_STRATEGY == 'stack':
-        emit_here(IFS.pop()['l2'])
-    else:
-        l2 = new_label()
-        emit_here(l2)
-        backpatch(IFS.pop()['exits'], l2)
-
-
-def p_while_start(p):
-    '''while_start : '''
-    l1 = new_label()
-    emit_here(l1)
-    WHILES.append({'begin': l1, 'exits': [], 'depth': len(BLOCKS)})
-
-
-def p_while_head(p):
-    """while_head : WHILE '(' while_start bool ')'"""
-    need_bool(p.lineno(1), p[4])
-    idx = emit_marked("DSVF")
-    WHILES[-1]['exits'] += make_list(idx)
-
-
-def p_stmt_while(p):
-    '''stmt : while_head stmt'''
-    w = WHILES.pop()
-    emit("DSVS", w['begin'])
-    l2 = new_label()
-    emit_here(l2)
-    backpatch(w['exits'], l2)
-
-
-def p_do_start(p):
-    '''do_start : DO'''
-    l1 = new_label()
-    emit_here(l1)
-    WHILES.append({'begin': l1, 'exits': [], 'depth': len(BLOCKS)})
-
-
-def p_stmt_do_while(p):
-    """stmt : do_start stmt WHILE '(' bool ')' ';'"""
-    need_bool(p.lineno(3), p[5])
-    w = WHILES.pop()
-    l2 = new_label()
-    emit("DSVF", l2)
-    emit("DSVS", w['begin'])
-    emit_here(l2)
-    backpatch(w['exits'], l2)
-
-
-def p_stmt_break(p):
-    """stmt : BREAK ';'"""
-    if not WHILES:
-        fail(p.lineno(1), "erro semântico: break fora de um laço")
-    w = WHILES[-1]
-    extra = sum(b['env'].usage for b in BLOCKS[w['depth']:])
-    if extra:
-        emit("DMEM", extra, "break")
-    idx = emit_marked("DSVS", "break")
-    w['exits'].append(idx)
-
-
-def p_error(p):
-    if p is None:
-        raise CompileError("erro sintatico: fim de arquivo inesperado")
-    raise CompileError(f"linha {p.lineno}: erro de sintaxe: token inesperado {p.value!r}")
 
 
 # 10. Saídas por fase

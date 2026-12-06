@@ -34,8 +34,8 @@ Requisitos: Python 3 (testado com o 3.12; o código não usa nada posterior ao
 é necessário para regerar o gabarito da referência (opcional).
 
 ```bash
-git clone <endereço do repositório>
-cd <pasta do repositório>
+git clone https://github.com/Lucasmsstf123/Compiladores_LucasMerlo.git
+cd Compiladores_LucasMerlo
 python -m pip install -r requirements.txt     # instala o PLY 3.11
 python tests/run_corpus.py                    # deve terminar com "TUDO OK"
 ```

@@ -102,6 +102,8 @@ Para regerar o gabarito a partir do `uc-compilador.jar`:
 | `docs/Arquitetura_LucasMerlo.pdf` | onde a extensão se encaixa no compilador |
 | `docs/Proposta_LucasMerlo.pdf` | proposta de trilha: escopo mínimo, desejado e riscos |
 | `docs/Conformidade_LucasMerlo.pdf` | prova de conformidade com o corpus e mensagens comparadas à referência |
+| `docs/Relato_Reflexivo_LucasMerlo.pdf` | relato reflexivo sobre o desenvolvimento |
+| `docs/DeclaracaoIA_LucasMerlo.pdf` | declaração de uso de IA |
 | `demo/` | programas do vídeo: `ordena.uc` (demonstração) e `cobertura.uc` (todas as fases), com saída esperada |
 | `mepa/` | interpretador MEPA 5.0 (fornecido pela disciplina) |
 | `uc-compilador.jar` | compilador de referência (usado só para gerar o gabarito) |
